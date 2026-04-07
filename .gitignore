@@ -1,0 +1,3 @@
+# Ignore parquet files (case-insensitive variants)
+*.parquet
+*.PARQUET
