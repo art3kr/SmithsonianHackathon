@@ -1,0 +1,1235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Historical Newspaper Sentiment</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+<!-- US state map topojson -->
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Georgia',serif;background:#f5f0e8;color:#2c2c2c;min-height:100vh}
+
+header{background:#1a1a2e;color:#e8d5a3;padding:16px 28px;border-bottom:3px solid #8b6914}
+header h1{font-size:1.4rem;letter-spacing:.03em}
+header p{font-size:.8rem;color:#a89060;margin-top:3px}
+
+#error-msg{display:none;background:#5a1a1a;color:#f0c0c0;padding:12px 28px;font-size:.83rem;border-bottom:1px solid #8b2020}
+
+/* ── Tabs ── */
+.tabs{display:flex;background:#ede7d4;border-bottom:2px solid #c9b97a}
+.tab-btn{padding:10px 28px;font-family:inherit;font-size:.85rem;font-weight:bold;
+  color:#7a6a4a;background:none;border:none;cursor:pointer;border-bottom:3px solid transparent;
+  margin-bottom:-2px;transition:color .15s,border-color .15s}
+.tab-btn.active{color:#1a1a2e;border-bottom-color:#8b6914}
+.tab-btn:hover:not(.active){color:#2c2c2c}
+.tab-panel{display:none}.tab-panel.active{display:block}
+
+.controls{display:flex;flex-wrap:wrap;gap:18px;align-items:center;
+  padding:11px 28px;background:#ede7d4;border-bottom:1px solid #c9b97a;
+  font-size:.82rem;color:#5a4a2a}
+.controls label{font-weight:bold}
+.controls select{font-family:inherit;font-size:.82rem;padding:3px 7px;
+  border:1px solid #b0965a;border-radius:4px;background:#faf6ec;color:#2c2c2c;cursor:pointer}
+.controls input[type=range]{width:110px;cursor:pointer;accent-color:#8b6914}
+.controls input[type=checkbox]{cursor:pointer;accent-color:#8b6914}
+
+.figure-pills{display:flex;flex-wrap:wrap;gap:6px;padding:10px 28px;
+  background:#f0e9d6;border-bottom:1px solid #c9b97a}
+.pill{padding:4px 13px;border-radius:20px;font-size:.74rem;cursor:pointer;
+  border:2px solid transparent;transition:opacity .15s,border-color .15s;
+  user-select:none;color:#fff;font-family:inherit;font-weight:bold;letter-spacing:.01em}
+.pill.off{opacity:.28}
+.pill:hover{border-color:rgba(0,0,0,.35)}
+
+.chart-section{padding:18px 28px 0}
+.panel-label{font-size:.72rem;color:#7a6a4a;font-style:italic;margin-bottom:2px;padding-left:2px}
+.chart-wrap{position:relative;background:#f5f5f0;border:1px solid #ddd5b8;border-radius:4px;margin-bottom:6px}
+#wrapSentiment{height:340px}
+#wrapCount{height:110px}
+#wrapTone{height:110px}
+
+.legend-row{display:flex;flex-wrap:wrap;gap:6px 18px;padding:6px 28px 4px;
+  font-size:.72rem;color:#6a5a3a;align-items:center}
+.legend-row .swatch{display:inline-block;width:12px;height:12px;border-radius:50%;
+  vertical-align:middle;margin-right:3px}
+.legend-row .line-swatch{display:inline-block;width:18px;height:2px;
+  vertical-align:middle;margin-right:3px;border-top:2px dashed #888}
+
+/* ── Map tab ── */
+.map-controls{display:flex;flex-wrap:wrap;gap:16px;align-items:center;
+  padding:12px 28px;background:#ede7d4;border-bottom:1px solid #c9b97a;
+  font-size:.82rem;color:#5a4a2a}
+.map-controls label{font-weight:bold}
+.map-controls select{font-family:inherit;font-size:.82rem;padding:3px 7px;
+  border:1px solid #b0965a;border-radius:4px;background:#faf6ec;color:#2c2c2c;cursor:pointer}
+#mapWrap{display:flex;gap:0;padding:20px 28px;align-items:flex-start}
+#mapSvg{flex:1;max-width:800px;height:500px}
+#mapLegend{width:180px;padding-left:20px;font-size:.75rem;color:#5a4a2a}
+#mapLegend h3{font-size:.82rem;margin-bottom:10px;color:#2c2c2c}
+.map-legend-bar{height:14px;border-radius:3px;margin-bottom:6px;
+  background:linear-gradient(to right,#c0392b,#f0f0e8,#27ae60)}
+.map-legend-ticks{display:flex;justify-content:space-between;font-size:.68rem;color:#7a6a4a;margin-bottom:16px}
+#mapStateList{max-height:320px;overflow-y:auto}
+.state-row{display:flex;justify-content:space-between;align-items:center;
+  padding:3px 0;border-bottom:1px solid #e0d8c0;font-size:.72rem}
+.state-row .state-bar{height:6px;border-radius:3px;margin-top:2px}
+#mapNote{padding:8px 28px 16px;font-size:.71rem;color:#8a7a5a;font-style:italic}
+
+/* ── Tooltip ── */
+#tooltip{position:fixed;display:none;background:#1a1a2e;color:#e8d5a3;
+  border:1px solid #8b6914;border-radius:6px;padding:11px 13px;max-width:380px;
+  font-size:.77rem;line-height:1.5;pointer-events:none;z-index:9999;
+  box-shadow:0 4px 20px rgba(0,0,0,.45)}
+#tooltip .tt-period{font-size:.69rem;color:#a89060;margin-bottom:5px}
+#tooltip .tt-score{font-weight:bold;font-size:.84rem;margin-bottom:6px}
+#tooltip .tt-pcts{font-size:.69rem;color:#a89060;margin-bottom:6px}
+#tooltip .tt-section{font-size:.67rem;text-transform:uppercase;letter-spacing:.06em;
+  color:#8b6914;margin:7px 0 3px}
+#tooltip .tt-article{margin-bottom:5px;border-left:2px solid #8b6914;padding-left:7px}
+#tooltip .tt-meta{font-size:.67rem;color:#a89060;margin-bottom:2px}
+#tooltip .tt-snippet{font-style:italic;font-size:.74rem;color:#c8b880}
+#tooltip .tt-event{font-size:.82rem;font-weight:bold;color:#e8d5a3}
+#tooltip .tt-eyear{font-size:.72rem;color:#a89060;margin-top:3px}
+
+#loading{text-align:center;padding:60px;font-size:1rem;color:#7a6a4a;font-style:italic}
+
+/* ── Network tab ── */
+#networkSvg{width:100%;height:580px;background:#f5f5f0;border:1px solid #ddd5b8;border-radius:4px;display:block}
+.net-controls{display:flex;flex-wrap:wrap;gap:16px;align-items:center;
+  padding:12px 28px;background:#ede7d4;border-bottom:1px solid #c9b97a;font-size:.82rem;color:#5a4a2a}
+.net-controls label{font-weight:bold}
+.net-controls select,.net-controls input[type=range]{font-family:inherit;font-size:.82rem;
+  padding:3px 7px;border:1px solid #b0965a;border-radius:4px;background:#faf6ec;color:#2c2c2c;cursor:pointer}
+.net-controls input[type=range]{padding:0;width:120px;accent-color:#8b6914}
+#networkWrap{padding:16px 28px 20px}
+.net-note{padding:4px 28px 16px;font-size:.71rem;color:#8a7a5a;font-style:italic}
+
+/* ── Topics tab ── */
+.topic-controls{display:flex;flex-wrap:wrap;gap:16px;align-items:center;
+  padding:12px 28px;background:#ede7d4;border-bottom:1px solid #c9b97a;font-size:.82rem;color:#5a4a2a}
+.topic-controls label{font-weight:bold}
+.topic-controls select{font-family:inherit;font-size:.82rem;padding:3px 7px;
+  border:1px solid #b0965a;border-radius:4px;background:#faf6ec;color:#2c2c2c;cursor:pointer}
+#topicsWrap{padding:16px 28px;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.topic-card{background:#f5f5f0;border:1px solid #ddd5b8;border-radius:6px;padding:14px 16px}
+.topic-card h3{font-size:.85rem;color:#2c2c2c;margin-bottom:10px;border-bottom:1px solid #e0d8c0;padding-bottom:6px}
+.word-bar-wrap{margin-bottom:5px}
+.word-label{font-size:.72rem;color:#5a4a2a;display:inline-block;width:130px;text-align:right;margin-right:6px}
+.word-bar-bg{display:inline-block;background:#e0d8c0;border-radius:3px;height:10px;width:180px;vertical-align:middle}
+.word-bar-fill{height:10px;border-radius:3px;background:#8b6914}
+#heatmapWrap{padding:0 28px 20px;overflow-x:auto}
+#heatmapWrap h3{font-size:.88rem;color:#2c2c2c;padding:4px 0 10px}
+table.heatmap{border-collapse:collapse;font-size:.7rem}
+table.heatmap th{padding:4px 8px;text-align:center;color:#5a4a2a;white-space:nowrap}
+table.heatmap td{padding:3px 6px;text-align:center;border:1px solid #e0d8c0;
+  min-width:60px;font-size:.68rem;cursor:default}
+.topic-note{padding:4px 28px 16px;font-size:.71rem;color:#8a7a5a;font-style:italic}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>American Newspaper Sentiment &mdash; Historical Figures</h1>
+  <p>Explore how key figures were covered across time and geography in early American newspapers.</p>
+</header>
+
+<div id="error-msg"></div>
+<div id="loading">Loading sentiment data&hellip;</div>
+
+<div id="app" style="display:none">
+
+<!-- ── Tab buttons ─────────────────────────────────────────────────────────── -->
+<div class="tabs">
+  <button class="tab-btn active" data-tab="time">Time Series</button>
+  <button class="tab-btn"        data-tab="map">Regional Map</button>
+  <button class="tab-btn"        data-tab="network">Co-mention Network</button>
+  <button class="tab-btn"        data-tab="topics">Topic Modeling</button>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     TAB 1 — Time Series
+════════════════════════════════════════════════════════════════════════════ -->
+<div class="tab-panel active" id="tab-time">
+
+  <div class="controls">
+    <label for="freqSel">Aggregation:</label>
+    <select id="freqSel">
+      <option value="quarter" selected>Quarterly</option>
+      <option value="year">Yearly</option>
+    </select>
+    <label for="smoothToggle">Trend line:</label>
+    <input type="checkbox" id="smoothToggle" checked>
+    <label for="sizeSlider">Bubble size:</label>
+    <input type="range" id="sizeSlider" min="2" max="20" value="8">
+    <label for="eventToggle">Show events:</label>
+    <input type="checkbox" id="eventToggle" checked>
+  </div>
+
+  <div class="figure-pills" id="pills"></div>
+
+  <div class="chart-section">
+    <div class="panel-label">Compound Sentiment Score &nbsp;(-1 hostile &rarr; +1 laudatory)</div>
+    <div class="chart-wrap" id="wrapSentiment"><canvas id="chartSentiment"></canvas></div>
+  </div>
+  <div class="chart-section">
+    <div class="panel-label">Articles per Period</div>
+    <div class="chart-wrap" id="wrapCount"><canvas id="chartCount"></canvas></div>
+  </div>
+  <div class="chart-section">
+    <div class="panel-label">Tone Mix % &nbsp;(stacked)</div>
+    <div class="chart-wrap" id="wrapTone"><canvas id="chartTone"></canvas></div>
+  </div>
+
+  <div class="legend-row" style="margin-bottom:16px">
+    <span><span class="swatch" style="background:#3ab872"></span>Positive</span>
+    <span><span class="swatch" style="background:#e05050"></span>Negative</span>
+    <span><span class="swatch" style="background:#a09060"></span>Neutral</span>
+    <span style="margin-left:8px"><span class="line-swatch"></span>Historical events (hover for label)</span>
+    <span style="color:#888">Bubble size &prop; article count</span>
+  </div>
+
+</div><!-- /tab-time -->
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     TAB 2 — Regional Map
+════════════════════════════════════════════════════════════════════════════ -->
+<div class="tab-panel" id="tab-map">
+  <div class="map-controls">
+    <label for="mapFigureSel">Figure:</label>
+    <select id="mapFigureSel"></select>
+    <label for="mapMetricSel">Color by:</label>
+    <select id="mapMetricSel">
+      <option value="mean_sentiment">Mean Sentiment</option>
+      <option value="article_count">Article Count</option>
+    </select>
+    <label for="mapYearSel">Year:</label>
+    <select id="mapYearSel"><option value="all">All years</option></select>
+  </div>
+
+  <div id="mapWrap">
+    <svg id="mapSvg" viewBox="0 0 960 600"></svg>
+    <div id="mapLegend">
+      <h3 id="mapLegendTitle">Mean Sentiment by State</h3>
+      <div class="map-legend-bar"></div>
+      <div class="map-legend-ticks">
+        <span id="legendMin"></span><span>0</span><span id="legendMax"></span>
+      </div>
+      <div id="mapStateList"></div>
+    </div>
+  </div>
+  <div id="mapNote">Hover over a state to see details. Only states with newspaper coverage are colored.</div>
+</div><!-- /tab-map -->
+
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     TAB 3 — Co-mention Network
+════════════════════════════════════════════════════════════════════════════ -->
+<div class="tab-panel" id="tab-network">
+  <div class="net-controls">
+    <label for="netYearSel">Year filter:</label>
+    <select id="netYearSel"><option value="all">All years</option></select>
+    <label for="netMinWeight">Min co-mentions: <span id="netMinWeightVal">3</span></label>
+    <input type="range" id="netMinWeight" min="1" max="50" value="3">
+    <label for="netCharge">Spread: <span id="netChargeVal">5</span></label>
+    <input type="range" id="netCharge" min="1" max="20" value="5">
+  </div>
+  <div id="networkWrap">
+    <svg id="networkSvg"></svg>
+  </div>
+  <div class="net-note">Node size = total article mentions. Edge thickness = co-mention count. Color = mean sentiment (green=positive, red=negative). Drag nodes to explore.</div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════════════════════
+     TAB 4 — Topic Modeling
+════════════════════════════════════════════════════════════════════════════ -->
+<div class="tab-panel" id="tab-topics">
+  <div class="topic-controls">
+    <label for="topicViewSel">View:</label>
+    <select id="topicViewSel">
+      <option value="cards">Topic word clouds</option>
+      <option value="heatmap">Figure-topic heatmap</option>
+    </select>
+  </div>
+  <div id="topicsWrap"></div>
+  <div id="heatmapWrap" style="display:none"><h3>Figure-Topic Affinity Heatmap</h3></div>
+  <div class="topic-note">Run <code>python build_topics.py</code> first to generate topics_data.json. Topic labels can be edited in build_topics.py after reviewing the top words.</div>
+</div>
+
+</div><!-- /app -->
+
+<div id="tooltip"></div>
+
+<script>
+// ════════════════════════════════════════════════════════════════════════════
+// Config & state
+// ════════════════════════════════════════════════════════════════════════════
+
+const DATA_FILE = "sentiment_output/sentiment_data.json";
+const TOPO_URL  = "https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json";
+
+const FIGURE_COLORS = [
+  "#4e8fd4","#e07b39","#3ab872","#9b6ed4","#e05050","#2d7a9a",
+  "#c8a020","#2aa88a","#d45080","#7a9e3a","#d46820","#5060c8",
+  "#20a0a0","#a84040","#608030","#804880","#3060a0","#a06020",
+];
+
+let RAW         = null;
+let TOPO        = null;
+let ACTIVE      = {};
+let FREQ        = "quarter";
+let SHOW_TREND  = true;
+let SHOW_EVENTS = true;
+let BUBBLE_SCALE= 8;
+let charts      = {};
+
+// State FIPS -> abbreviation mapping
+const FIPS_TO_ABBR = {
+  "01":"AL","02":"AK","04":"AZ","05":"AR","06":"CA","08":"CO","09":"CT",
+  "10":"DE","11":"DC","12":"FL","13":"GA","15":"HI","16":"ID","17":"IL",
+  "18":"IN","19":"IA","20":"KS","21":"KY","22":"LA","23":"ME","24":"MD",
+  "25":"MA","26":"MI","27":"MN","28":"MS","29":"MO","30":"MT","31":"NE",
+  "32":"NV","33":"NH","34":"NJ","35":"NM","36":"NY","37":"NC","38":"ND",
+  "39":"OH","40":"OK","41":"OR","42":"PA","44":"RI","45":"SC","46":"SD",
+  "47":"TN","48":"TX","49":"UT","50":"VT","51":"VA","53":"WA","54":"WV",
+  "55":"WI","56":"WY"
+};
+// Full name -> abbreviation (dataset may use full names)
+const NAME_TO_ABBR = {
+  "Alabama":"AL","Alaska":"AK","Arizona":"AZ","Arkansas":"AR","California":"CA",
+  "Colorado":"CO","Connecticut":"CT","Delaware":"DE","District of Columbia":"DC",
+  "Florida":"FL","Georgia":"GA","Hawaii":"HI","Idaho":"ID","Illinois":"IL",
+  "Indiana":"IN","Iowa":"IA","Kansas":"KS","Kentucky":"KY","Louisiana":"LA",
+  "Maine":"ME","Maryland":"MD","Massachusetts":"MA","Michigan":"MI","Minnesota":"MN",
+  "Mississippi":"MS","Missouri":"MO","Montana":"MT","Nebraska":"NE","Nevada":"NV",
+  "New Hampshire":"NH","New Jersey":"NJ","New Mexico":"NM","New York":"NY",
+  "North Carolina":"NC","North Dakota":"ND","Ohio":"OH","Oklahoma":"OK","Oregon":"OR",
+  "Pennsylvania":"PA","Rhode Island":"RI","South Carolina":"SC","South Dakota":"SD",
+  "Tennessee":"TN","Texas":"TX","Utah":"UT","Vermont":"VT","Virginia":"VA",
+  "Washington":"WA","West Virginia":"WV","Wisconsin":"WI","Wyoming":"WY"
+};
+const ABBR_TO_NAME = Object.fromEntries(Object.entries(NAME_TO_ABBR).map(([k,v])=>[v,k]));
+
+// ════════════════════════════════════════════════════════════════════════════
+// Boot
+// ════════════════════════════════════════════════════════════════════════════
+
+Promise.all([
+  fetch(DATA_FILE).then(r=>{ if(!r.ok) throw new Error(`HTTP ${r.status} for ${DATA_FILE}`); return r.json(); }),
+  fetch(TOPO_URL).then(r=>r.json()),
+])
+.then(([data, topo]) => {
+  RAW  = data;
+  TOPO = topo;
+  Object.keys(RAW.figures).forEach(f => ACTIVE[f] = true);
+  document.getElementById("loading").style.display = "none";
+  document.getElementById("app").style.display     = "block";
+  buildPills();
+  buildMapFigureSelect();
+  buildCharts();
+  buildMap();
+})
+.catch(err => {
+  document.getElementById("loading").style.display = "none";
+  const el = document.getElementById("error-msg");
+  el.style.display = "block";
+  el.textContent = `Could not load data. Make sure you are running via "python -m http.server 8000" and have run the Python script. (${err.message})`;
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// Tabs
+// ════════════════════════════════════════════════════════════════════════════
+
+document.querySelectorAll(".tab-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn").forEach(b=>b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach(p=>p.classList.remove("active"));
+    btn.classList.add("active");
+    document.getElementById("tab-"+btn.dataset.tab).classList.add("active");
+  });
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// Pills
+// ════════════════════════════════════════════════════════════════════════════
+
+function buildPills() {
+  const c = document.getElementById("pills");
+  Object.keys(RAW.figures).forEach((fig, i) => {
+    const btn = document.createElement("button");
+    btn.className = "pill";
+    btn.textContent = fig;
+    btn.style.background = FIGURE_COLORS[i % FIGURE_COLORS.length];
+    btn.addEventListener("click", () => {
+      ACTIVE[fig] = !ACTIVE[fig];
+      btn.classList.toggle("off", !ACTIVE[fig]);
+      buildCharts();
+    });
+    c.appendChild(btn);
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Data helpers
+// ════════════════════════════════════════════════════════════════════════════
+
+function getPeriods(fig) {
+  const entry = RAW.figures[fig];
+  // Support both old format (plain array) and new format ({periods, by_state})
+  const arr = Array.isArray(entry) ? entry : (entry?.periods ?? []);
+  if (FREQ !== "year") return arr;
+  return groupByYear(arr);
+}
+
+function getByState(fig) {
+  const entry = RAW.figures[fig];
+  return Array.isArray(entry) ? [] : (entry?.by_state ?? []);
+}
+
+function groupByYear(periods) {
+  const map = {};
+  periods.forEach(p => {
+    const yr = p.date.slice(0,4);
+    if (!map[yr]) map[yr] = {date:yr+"-07-01",sum:0,count:0,article_count:0,
+      pos_sum:0,neg_sum:0,neu_sum:0,top_positive:[],top_negative:[]};
+    const m = map[yr];
+    m.sum           += p.mean_sentiment * p.article_count;
+    m.article_count += p.article_count;
+    m.count         += 1;
+    m.pos_sum += p.positive_pct; m.neg_sum += p.negative_pct; m.neu_sum += p.neutral_pct;
+    m.top_positive = [...m.top_positive,...p.top_positive].sort((a,b)=>b.score-a.score).slice(0,2);
+    m.top_negative = [...m.top_negative,...p.top_negative].sort((a,b)=>a.score-b.score).slice(0,2);
+  });
+  return Object.values(map).map(m=>({
+    date:m.date, mean_sentiment:m.article_count?m.sum/m.article_count:0,
+    article_count:m.article_count,
+    positive_pct:m.pos_sum/m.count, negative_pct:m.neg_sum/m.count, neutral_pct:m.neu_sum/m.count,
+    top_positive:m.top_positive, top_negative:m.top_negative,
+  }));
+}
+
+function rollingMean(vals,w=5){
+  const h=Math.floor(w/2);
+  return vals.map((_,i)=>{const s=vals.slice(Math.max(0,i-h),Math.min(vals.length,i+h+1));return s.reduce((a,b)=>a+b,0)/s.length;});
+}
+
+function sentimentColor(v){
+  if(v> 0.05) return "#3ab872";
+  if(v<-0.05) return "#e05050";
+  return "#a09060";
+}
+
+function maxArticles(){
+  let mx=1;
+  Object.keys(ACTIVE).filter(f=>ACTIVE[f]).forEach(fig=>getPeriods(fig).forEach(p=>{if(p.article_count>mx)mx=p.article_count;}));
+  return mx;
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Chart helpers
+// ════════════════════════════════════════════════════════════════════════════
+
+function xScale(showLabels){
+  return{
+    type:"time",
+    time:{unit:FREQ==="year"?"year":"quarter",displayFormats:{quarter:"yyyy",year:"yyyy"},tooltipFormat:"yyyy"},
+    grid:{color:"#d4c89888"},
+    ticks:{color:"#6a5a3a",maxTicksLimit:22,display:showLabels},
+    border:{display:false},
+  };
+}
+
+function eventDatasets(allDates){
+  if(!SHOW_EVENTS||!RAW.events.length||!allDates.length) return [];
+  const sorted=[...allDates].sort();
+  const minD=sorted[0], maxD=sorted[sorted.length-1];
+  return RAW.events
+    .filter(ev=>ev.date>=minD&&ev.date<=maxD)
+    .map(ev=>({
+      type:"line", label:ev.label,
+      data:[{x:ev.date,y:-2},{x:ev.date,y:2}],
+      borderColor:ev.color+"80", borderWidth:1.2,
+      borderDash:[5,4], pointRadius:0, fill:false, tension:0,
+      _isEvent:true, _evLabel:ev.label, _evDate:ev.date,
+    }));
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Build all three time-series charts
+// ════════════════════════════════════════════════════════════════════════════
+
+function buildCharts(){
+  const activeFigs=Object.keys(ACTIVE).filter(f=>ACTIVE[f]);
+  const mx=maxArticles(), allDates=[];
+  const figData=activeFigs.map(fig=>{
+    const periods=getPeriods(fig);
+    const color=FIGURE_COLORS[Object.keys(RAW.figures).indexOf(fig)%FIGURE_COLORS.length];
+    periods.forEach(p=>allDates.push(p.date));
+    return{fig,periods,color};
+  });
+
+  // ── Sentiment chart ───────────────────────────────────────────────────────
+  const sentDs=[];
+  figData.forEach(({fig,periods,color})=>{
+    sentDs.push({
+      type:"bubble", label:fig,
+      data:periods.map(p=>({
+        x:p.date, y:p.mean_sentiment,
+        r:Math.max(3,(p.article_count/mx)*BUBBLE_SCALE*3),
+        _meta:p, _fig:fig,
+      })),
+      backgroundColor:periods.map(p=>sentimentColor(p.mean_sentiment)+"99"),
+      borderColor:periods.map(p=>sentimentColor(p.mean_sentiment)),
+      borderWidth:1.2, hoverBorderWidth:2.5,
+    });
+    if(SHOW_TREND&&periods.length>1){
+      const sm=rollingMean(periods.map(p=>p.mean_sentiment));
+      sentDs.push({
+        type:"line", label:fig+" trend",
+        data:periods.map((p,i)=>({x:p.date,y:sm[i]})),
+        borderColor:color, borderWidth:2, pointRadius:0, tension:.4, fill:false,
+      });
+    }
+  });
+  sentDs.push(...eventDatasets(allDates));
+  makeChart("sentiment",sentDs,{
+    x:xScale(false),
+    y:{min:-1.05,max:1.05,grid:{color:"#d4c89888"},ticks:{color:"#6a5a3a",stepSize:.25},border:{display:false}},
+  });
+
+  // ── Article count chart ───────────────────────────────────────────────────
+  const countDs=figData.map(({fig,periods,color})=>({
+    type:"bar", label:fig,
+    data:periods.map(p=>({x:p.date,y:p.article_count})),
+    backgroundColor:color+"88", borderColor:color, borderWidth:1,
+    borderRadius:2, barPercentage:.85,
+  }));
+  makeChart("count",countDs,{
+    x:xScale(false),
+    y:{min:0,grid:{color:"#d4c89888"},ticks:{color:"#6a5a3a",maxTicksLimit:4},border:{display:false}},
+  });
+
+  // ── Tone mix chart ────────────────────────────────────────────────────────
+  const dateSet=[...new Set(allDates)].sort();
+  const posMap={},negMap={},neuMap={},cntMap={};
+  dateSet.forEach(d=>{posMap[d]=0;negMap[d]=0;neuMap[d]=0;cntMap[d]=0;});
+  figData.forEach(({periods})=>periods.forEach(p=>{
+    posMap[p.date]+=p.positive_pct; negMap[p.date]+=p.negative_pct;
+    neuMap[p.date]+=p.neutral_pct;  cntMap[p.date]+=1;
+  }));
+  const toneDs=[
+    {type:"bar",label:"Positive %",stack:"tone",barPercentage:1,categoryPercentage:1,
+     data:dateSet.map(d=>({x:d,y:cntMap[d]?posMap[d]/cntMap[d]:0})),
+     backgroundColor:"#3ab87288",borderColor:"#3ab872",borderWidth:0},
+    {type:"bar",label:"Neutral %",stack:"tone",barPercentage:1,categoryPercentage:1,
+     data:dateSet.map(d=>({x:d,y:cntMap[d]?neuMap[d]/cntMap[d]:0})),
+     backgroundColor:"#a0906088",borderColor:"#a09060",borderWidth:0},
+    {type:"bar",label:"Negative %",stack:"tone",barPercentage:1,categoryPercentage:1,
+     data:dateSet.map(d=>({x:d,y:cntMap[d]?negMap[d]/cntMap[d]:0})),
+     backgroundColor:"#e0505088",borderColor:"#e05050",borderWidth:0},
+  ];
+  makeChart("tone",toneDs,{
+    x:xScale(true),
+    y:{min:0,max:100,stacked:true,grid:{color:"#d4c89888"},
+       ticks:{color:"#6a5a3a",maxTicksLimit:4,callback:v=>v+"%"},border:{display:false}},
+  });
+}
+
+// Store event line metadata for the custom proximity detector
+let SENT_EVENT_LINES = [];  // [{date, label, color}]
+
+function makeChart(id,datasets,scales){
+  const canvas=document.getElementById(`chart${id.charAt(0).toUpperCase()+id.slice(1)}`);
+  if(charts[id]) charts[id].destroy();
+
+  // Cache event line metadata for the sentiment chart's custom overlay
+  if(id==="sentiment"){
+    SENT_EVENT_LINES=datasets
+      .filter(ds=>ds._isEvent)
+      .map(ds=>({date:ds._evDate,label:ds._evLabel}));
+  }
+
+  charts[id]=new Chart(canvas.getContext("2d"),{
+    data:{datasets},
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:200},
+      scales,
+      plugins:{legend:{display:false},tooltip:{enabled:false}},
+      onHover(event,elements){
+        // Event lines are handled by the custom overlay on the sentiment canvas;
+        // here we only handle bubbles.
+        const bEl=elements.find(el=>{
+          const ds=charts[id].data.datasets[el.datasetIndex];
+          return ds.type==="bubble"&&ds.data[el.index]?._meta;
+        });
+        if(!bEl){
+          // Don't hide if we're over an event line (overlay handles it)
+          if(id!=="sentiment") hideTooltip();
+          canvas.style.cursor="default";
+          return;
+        }
+        canvas.style.cursor="pointer";
+        const ds=charts[id].data.datasets[bEl.datasetIndex];
+        const raw=ds.data[bEl.index];
+        showBubbleTooltip(event.native,raw._fig,raw._meta);
+      },
+    },
+  });
+
+  // Attach custom event-line proximity detector to the sentiment canvas only
+  if(id==="sentiment"){
+    attachEventLineOverlay(canvas);
+  }
+}
+
+// Named handler references so we can remove them before re-attaching
+let _sentMouseMove = null;
+let _sentMouseLeave = null;
+
+function attachEventLineOverlay(canvas){
+  // Remove previous listeners using stored references (never clone the canvas —
+  // cloning detaches it from Chart.js, causing a blank chart)
+  if(_sentMouseMove)  canvas.removeEventListener("mousemove",  _sentMouseMove);
+  if(_sentMouseLeave) canvas.removeEventListener("mouseleave", _sentMouseLeave);
+
+  _sentMouseMove = function(e){
+    if(!SHOW_EVENTS||!SENT_EVENT_LINES.length){hideTooltip();return;}
+    const ch=charts["sentiment"];
+    if(!ch) return;
+    const rect=canvas.getBoundingClientRect();
+    const mouseX=e.clientX-rect.left;
+    const xScale=ch.scales.x;
+    if(!xScale) return;
+
+    const THRESH=8; // pixels — how close to the line triggers the tooltip
+    let hit=null;
+    for(const ev of SENT_EVENT_LINES){
+      const px=xScale.getPixelForValue(new Date(ev.date).getTime());
+      if(Math.abs(mouseX-px)<=THRESH){hit=ev;break;}
+    }
+    if(hit){
+      showEventTooltip(e,hit.label,hit.date);
+      canvas.style.cursor="crosshair";
+    } else {
+      // Only hide if we're not also hovering a bubble
+      const elems=ch.getElementsAtEventForMode(e,"nearest",{intersect:true},false);
+      const onBubble=elems.some(el=>ch.data.datasets[el.datasetIndex].type==="bubble");
+      if(!onBubble){
+        hideTooltip();
+        canvas.style.cursor="default";
+      }
+    }
+  };
+
+  _sentMouseLeave = function(){ hideTooltip(); };
+
+  canvas.addEventListener("mousemove",  _sentMouseMove);
+  canvas.addEventListener("mouseleave", _sentMouseLeave);
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Tooltips
+// ════════════════════════════════════════════════════════════════════════════
+
+const tt=document.getElementById("tooltip");
+
+function positionTooltip(e){
+  tt.style.visibility="hidden";
+  tt.style.display="block";
+  const pad=14, vw=window.innerWidth, vh=window.innerHeight;
+  const tw=tt.offsetWidth, th=tt.offsetHeight;
+  tt.style.visibility="";
+  // Always below and to the right; nudge left if near right edge
+  let x=e.clientX+pad, y=e.clientY+pad;
+  if(x+tw>vw-8) x=e.clientX-tw-pad;
+  // Only go above if there is genuinely no room below at all
+  if(y+th>vh-8 && e.clientY-th-pad>8) y=e.clientY-th-pad;
+  tt.style.left=x+"px";
+  tt.style.top=y+"px";
+}
+
+function showBubbleTooltip(e,fig,meta){
+  const sign=meta.mean_sentiment>=0?"+":"";
+  let html=`
+    <div class="tt-period">${fig} &mdash; ${meta.date.slice(0,7)}</div>
+    <div class="tt-score" style="color:${sentimentColor(meta.mean_sentiment)}">
+      Sentiment: ${sign}${meta.mean_sentiment.toFixed(3)} &nbsp;|&nbsp; ${meta.article_count} articles
+    </div>
+    <div class="tt-pcts">${meta.positive_pct.toFixed(0)}% positive &nbsp;
+      ${meta.neutral_pct.toFixed(0)}% neutral &nbsp; ${meta.negative_pct.toFixed(0)}% negative</div>`;
+
+  if(meta.top_positive?.length){
+    html+=`<div class="tt-section">Most positive coverage</div>`;
+    meta.top_positive.forEach(a=>{html+=articleHtml(a);});
+  }
+  if(meta.top_negative?.length){
+    html+=`<div class="tt-section">Most negative coverage</div>`;
+    meta.top_negative.forEach(a=>{html+=articleHtml(a);});
+  }
+  tt.innerHTML=html;
+  // Bubbles near top of chart → show tooltip below
+  positionTooltip(e);
+}
+
+function showEventTooltip(e,label,date){
+  tt.innerHTML=`
+    <div class="tt-event">${label}</div>
+    <div class="tt-eyear">${date}</div>`;
+  positionTooltip(e);
+}
+
+function hideTooltip(){tt.style.display="none";}
+
+document.addEventListener("mousemove",e=>{
+  if(tt.style.display==="block"){
+    // Only reposition on move if it's an event tooltip (simple, no reflow needed)
+    const pad=14, vw=window.innerWidth;
+    const tw=tt.offsetWidth;
+    let x=e.clientX+pad;
+    if(x+tw>vw-8) x=e.clientX-tw-pad;
+    tt.style.left=x+"px";
+  }
+});
+
+function articleHtml(a){
+  return`<div class="tt-article">
+    <div class="tt-meta">${a.date} &mdash; ${a.newspaper}${a.state?", "+a.state:""} (${a.score>=0?"+":""}${a.score})</div>
+    <div class="tt-snippet">${esc(a.snippet)}${a.snippet.length>=300?"&hellip;":""}</div>
+  </div>`;
+}
+
+function esc(s){
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Controls
+// ════════════════════════════════════════════════════════════════════════════
+
+document.getElementById("freqSel").addEventListener("change",e=>{FREQ=e.target.value;buildCharts();});
+document.getElementById("smoothToggle").addEventListener("change",e=>{SHOW_TREND=e.target.checked;buildCharts();});
+document.getElementById("sizeSlider").addEventListener("input",e=>{BUBBLE_SCALE=+e.target.value;buildCharts();});
+document.getElementById("eventToggle").addEventListener("change",e=>{SHOW_EVENTS=e.target.checked;buildCharts();});
+
+// ════════════════════════════════════════════════════════════════════════════
+// Regional Map
+// ════════════════════════════════════════════════════════════════════════════
+
+function buildMapFigureSelect(){
+  const sel=document.getElementById("mapFigureSel");
+  Object.keys(RAW.figures).forEach(fig=>{
+    const opt=document.createElement("option");
+    opt.value=opt.textContent=fig;
+    sel.appendChild(opt);
+  });
+
+  // Populate year dropdown from all period dates across all figures
+  const years=new Set();
+  Object.values(RAW.figures).forEach(entry=>{
+    const periods=Array.isArray(entry)?entry:(entry?.periods??[]);
+    periods.forEach(p=>years.add(p.date.slice(0,4)));
+  });
+  const yearSel=document.getElementById("mapYearSel");
+  [...years].sort().forEach(yr=>{
+    const opt=document.createElement("option");
+    opt.value=opt.textContent=yr;
+    yearSel.appendChild(opt);
+  });
+
+  sel.addEventListener("change",buildMap);
+  document.getElementById("mapMetricSel").addEventListener("change",buildMap);
+  yearSel.addEventListener("change",buildMap);
+}
+
+function normalizeState(s){
+  if(!s) return null;
+  s=s.trim();
+  if(NAME_TO_ABBR[s]) return NAME_TO_ABBR[s];   // full name
+  if(ABBR_TO_NAME[s.toUpperCase()]) return s.toUpperCase(); // already abbr
+  return null;
+}
+
+function lerp(a,b,t){return a+(b-a)*t;}
+
+function sentimentToRgb(v){
+  // -1 → red, 0 → cream, +1 → green
+  const t=(v+1)/2;
+  if(t<0.5){
+    const u=t/0.5;
+    return `rgb(${Math.round(lerp(192,240,u))},${Math.round(lerp(57,216,u))},${Math.round(lerp(43,232,u))})`;
+  } else {
+    const u=(t-0.5)/0.5;
+    return `rgb(${Math.round(lerp(240,39,u))},${Math.round(lerp(216,139,u))},${Math.round(lerp(232,58,u))})`;
+  }
+}
+
+function countToRgb(v,mx){
+  const t=mx>0?v/mx:0;
+  return `rgb(${Math.round(lerp(240,26,t))},${Math.round(lerp(216,116,t))},${Math.round(lerp(232,20,t))})`;
+}
+
+function buildMap(){
+  if(!TOPO||!RAW) return;
+  const fig    = document.getElementById("mapFigureSel").value;
+  const metric = document.getElementById("mapMetricSel").value;
+  const selectedYear=document.getElementById("mapYearSel").value;
+  // If a specific year is selected, compute by_state from that year's periods
+  // rather than the pre-aggregated all-time by_state
+  let byState;
+  if(selectedYear==="all"){
+    byState=getByState(fig);
+  } else {
+    // Aggregate state sentiment from the periods matching this year
+    const entry=RAW.figures[fig];
+    const periods=Array.isArray(entry)?entry:(entry?.periods??[]);
+    const yearPeriods=periods.filter(p=>p.date.startsWith(selectedYear));
+    // Collect top_positive + top_negative articles to get per-state scores
+    const stateMap={};
+    yearPeriods.forEach(p=>{
+      [...(p.top_positive||[]),...(p.top_negative||[])].forEach(a=>{
+        const abbr=normalizeState(a.state);
+        if(!abbr) return;
+        if(!stateMap[abbr]){stateMap[abbr]={sum:0,count:0};}
+        stateMap[abbr].sum+=a.score;
+        stateMap[abbr].count+=1;
+      });
+    });
+    byState=Object.entries(stateMap).map(([state,v])=>({
+      state,
+      mean_sentiment:Math.round(v.sum/v.count*10000)/10000,
+      article_count:v.count,
+    }));
+  }
+
+  // Build lookup: normalised abbr → data row
+  const lookup={};
+  byState.forEach(row=>{
+    const abbr=normalizeState(row.state);
+    if(abbr) lookup[abbr]=row;
+  });
+
+  const counts=byState.map(r=>r.article_count);
+  const maxCount=counts.length?Math.max(...counts):1;
+  const scores=byState.map(r=>r.mean_sentiment);
+  const minScore=scores.length?Math.min(...scores):-1;
+  const maxScore=scores.length?Math.max(...scores):1;
+
+  // Update legend
+  document.getElementById("mapLegendTitle").textContent=
+    metric==="mean_sentiment"?"Mean Sentiment by State":"Article Count by State";
+  if(metric==="mean_sentiment"){
+    document.getElementById("legendMin").textContent=minScore.toFixed(2);
+    document.getElementById("legendMax").textContent=maxScore.toFixed(2);
+    document.querySelector(".map-legend-bar").style.background=
+      "linear-gradient(to right,#c0392b,#f0f0e8,#27ae60)";
+  } else {
+    document.getElementById("legendMin").textContent="0";
+    document.getElementById("legendMax").textContent=maxCount;
+    document.querySelector(".map-legend-bar").style.background=
+      "linear-gradient(to right,#f0ece0,#1a7414)";
+  }
+
+  // State list sidebar
+  const listEl=document.getElementById("mapStateList");
+  listEl.innerHTML="";
+  const sorted=[...byState].sort((a,b)=>
+    metric==="mean_sentiment"?b.mean_sentiment-a.mean_sentiment:b.article_count-a.article_count
+  );
+  sorted.forEach(row=>{
+    const div=document.createElement("div");
+    div.className="state-row";
+    const abbr=normalizeState(row.state)||row.state;
+    const valStr=metric==="mean_sentiment"
+      ?(row.mean_sentiment>=0?"+":"")+row.mean_sentiment.toFixed(3)
+      :row.article_count+" articles";
+    div.innerHTML=`<span><b>${abbr}</b></span><span>${valStr}</span>`;
+    listEl.appendChild(div);
+  });
+
+  // Draw SVG map using topojson
+  const svg=document.getElementById("mapSvg");
+  svg.innerHTML="";
+  const states=topojson.feature(TOPO,TOPO.objects.states);
+
+  // Albers Equal-Area Conic — standard parallels 29.5N & 45.5N, centred on 96W/37.5N
+  // Raw projection gives y_raw = r0 - r*cos(th), where northern latitudes produce
+  // a LARGER y_raw than southern ones. Since SVG y increases downward, we must
+  // negate: pixel_y = ty - scale*y_raw, so that south (small y_raw) → large pixel_y
+  // (bottom of screen) and north (large y_raw) → small pixel_y (top of screen).
+  const scale=1100, tx=490, ty=310;
+  function project(lon,lat){
+    const D=Math.PI/180;
+    const lam=lon*D, phi=lat*D;
+    const phi1=29.5*D, phi2=45.5*D;
+    const lam0=-96*D, phi0=37.5*D;
+    const n=(Math.sin(phi1)+Math.sin(phi2))/2;
+    const C=Math.cos(phi1)*Math.cos(phi1)+2*n*Math.sin(phi1);
+    const r0=Math.sqrt(C-2*n*Math.sin(phi0))/n;
+    const r =Math.sqrt(C-2*n*Math.sin(phi))/n;
+    const th=n*(lam-lam0);
+    const x_raw = r*Math.sin(th);
+    const y_raw = r0 - r*Math.cos(th);
+    return [tx + scale*x_raw,
+            ty - scale*y_raw];
+  }
+
+  function ringToD(ring){
+    return ring.map((pt,i)=>{
+      const [x,y]=project(pt[0],pt[1]);
+      return (i===0?"M":"L")+x.toFixed(1)+","+y.toFixed(1);
+    }).join("")+"Z";
+  }
+
+  function featureToD(geom){
+    if(!geom) return "";
+    if(geom.type==="Polygon") return geom.coordinates.map(ringToD).join("");
+    if(geom.type==="MultiPolygon") return geom.coordinates.map(rings=>rings.map(ringToD).join("")).join("");
+    return "";
+  }
+
+  states.features.forEach(feature=>{
+    const fips=feature.id?.toString().padStart(2,"0");
+    const abbr=FIPS_TO_ABBR[fips];
+    const row=abbr?lookup[abbr]:null;
+
+    let fill="#ddd5b8";
+    if(row){
+      fill=metric==="mean_sentiment"
+        ?sentimentToRgb(row.mean_sentiment)
+        :countToRgb(row.article_count,maxCount);
+    }
+
+    const path=document.createElementNS("http://www.w3.org/2000/svg","path");
+    path.setAttribute("d",featureToD(feature.geometry));
+    path.setAttribute("fill",fill);
+    path.setAttribute("stroke","#b0a080");
+    path.setAttribute("stroke-width","0.5");
+    path.style.cursor=row?"pointer":"default";
+    path.style.transition="opacity .12s";
+
+    path.addEventListener("mouseenter",e=>{
+      path.setAttribute("stroke","#2c2c2c");
+      path.setAttribute("stroke-width","1.5");
+      if(row){
+        const valStr=metric==="mean_sentiment"
+          ?"Sentiment: "+(row.mean_sentiment>=0?"+":"")+row.mean_sentiment.toFixed(3)
+          :"Articles: "+row.article_count;
+        tt.innerHTML=`<div class="tt-period">${ABBR_TO_NAME[abbr]||abbr} (${abbr})</div>
+          <div class="tt-score" style="color:${metric==="mean_sentiment"?sentimentColor(row.mean_sentiment):"#e8d5a3"}">${valStr}</div>
+          <div class="tt-pcts">${row.article_count} article${row.article_count!==1?"s":""} mentioning ${fig}</div>`;
+        positionTooltip(e,false);
+      }
+    });
+    path.addEventListener("mousemove",e=>{
+      if(row) positionTooltip(e,false);
+    });
+    path.addEventListener("mouseleave",()=>{
+      path.setAttribute("stroke","#b0a080");
+      path.setAttribute("stroke-width","0.5");
+      hideTooltip();
+    });
+
+    svg.appendChild(path);
+  });
+
+  // State label abbreviations
+  states.features.forEach(feature=>{
+    const fips=feature.id?.toString().padStart(2,"0");
+    const abbr=FIPS_TO_ABBR[fips];
+    if(!abbr) return;
+    const coords=feature.geometry?.coordinates;
+    if(!coords) return;
+    // Use first polygon's first ring to compute centroid
+    const ring=feature.geometry.type==="Polygon"?coords[0]:coords[0][0];
+    if(!ring||ring.length===0) return;
+    const cx=ring.reduce((s,p)=>s+p[0],0)/ring.length;
+    const cy=ring.reduce((s,p)=>s+p[1],0)/ring.length;
+    const [px,py]=project(cx,cy);
+    const text=document.createElementNS("http://www.w3.org/2000/svg","text");
+    text.setAttribute("x",px); text.setAttribute("y",py);
+    text.setAttribute("text-anchor","middle"); text.setAttribute("dominant-baseline","middle");
+    text.setAttribute("font-size","7"); text.setAttribute("fill","#3a3020");
+    text.setAttribute("pointer-events","none");
+    text.textContent=abbr;
+    svg.appendChild(text);
+  });
+}
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// Co-mention Network
+// ════════════════════════════════════════════════════════════════════════════
+
+let NET = null;
+let netSim = null;
+
+fetch("sentiment_output/network_data.json")
+  .then(r=>r.ok?r.json():null).then(data=>{
+    if(!data){
+      document.getElementById("tab-network").innerHTML+=
+        '<p style="padding:28px;color:#8a7a5a;font-style:italic">Run <code>python build_network.py</code> to generate network_data.json.</p>';
+      return;
+    }
+    NET=data;
+    const sel=document.getElementById("netYearSel");
+    (NET.years||[]).forEach(yr=>{
+      const o=document.createElement("option");
+      o.value=o.textContent=yr; sel.appendChild(o);
+    });
+    sel.addEventListener("change",drawNetwork);
+    document.getElementById("netMinWeight").addEventListener("input",e=>{
+      document.getElementById("netMinWeightVal").textContent=e.target.value;
+      drawNetwork();
+    });
+    document.getElementById("netCharge").addEventListener("input",e=>{
+      document.getElementById("netChargeVal").textContent=e.target.value;
+      drawNetwork();
+    });
+    drawNetwork();
+  }).catch(()=>{});
+
+function drawNetwork(){
+  if(!NET) return;
+  const svg=document.getElementById("networkSvg");
+  svg.innerHTML="";
+  const W=svg.clientWidth||800, H=svg.clientHeight||560;
+  const minW=+document.getElementById("netMinWeight").value;
+  const charge=+document.getElementById("netCharge").value;
+  const yr=document.getElementById("netYearSel").value;
+
+  // Filter edges
+  let edges;
+  if(yr==="all"){
+    edges=NET.edges.filter(e=>e.weight>=minW);
+  } else {
+    edges=(NET.by_year[yr]||[]).filter(e=>e.weight>=minW);
+  }
+
+  // Only include nodes that appear in filtered edges
+  const usedIds=new Set(edges.flatMap(e=>[e.source,e.target]));
+  const nodes=NET.nodes.filter(n=>usedIds.has(n.id)).map(n=>({...n}));
+  if(!nodes.length){
+    const t=document.createElementNS("http://www.w3.org/2000/svg","text");
+    t.setAttribute("x",W/2);t.setAttribute("y",H/2);
+    t.setAttribute("text-anchor","middle");t.setAttribute("fill","#8a7a5a");
+    t.setAttribute("font-size","14");t.textContent="No co-mentions meet the threshold for this selection.";
+    svg.appendChild(t); return;
+  }
+
+  const maxCount=Math.max(...nodes.map(n=>n.article_count));
+  const maxW=Math.max(...edges.map(e=>e.weight));
+
+  function nodeR(n){return 8+28*(n.article_count/maxCount);}
+  function edgeW(e){return 1+5*(e.weight/maxW);}
+  function nodeColor(n){
+    const s=n.mean_sentiment??0;
+    if(s>0.05) return "#3ab872";
+    if(s<-0.05) return "#e05050";
+    return "#a09060";
+  }
+
+  // Simple force-directed layout (no d3 — manual spring simulation)
+  const nodeMap={};
+  nodes.forEach(n=>{
+    n.x=W/2+(Math.random()-0.5)*W*0.5;
+    n.y=H/2+(Math.random()-0.5)*H*0.5;
+    n.vx=0; n.vy=0;
+    nodeMap[n.id]=n;
+  });
+
+  const adjWeight={};
+  edges.forEach(e=>{
+    const key=e.source+"||"+e.target;
+    adjWeight[key]=e.weight; adjWeight[e.target+"||"+e.source]=e.weight;
+  });
+
+  const ITER=250, K=Math.sqrt((W*H)/nodes.length), COOL=0.97;
+  let temp=W*0.15;
+
+  for(let i=0;i<ITER;i++){
+    // Repulsion
+    for(let a=0;a<nodes.length;a++){
+      for(let b=a+1;b<nodes.length;b++){
+        const na=nodes[a],nb=nodes[b];
+        const dx=nb.x-na.x, dy=nb.y-na.y;
+        const dist=Math.max(Math.sqrt(dx*dx+dy*dy),0.01);
+        const f=(K*K*charge)/dist;
+        na.vx-=f*dx/dist; na.vy-=f*dy/dist;
+        nb.vx+=f*dx/dist; nb.vy+=f*dy/dist;
+      }
+    }
+    // Attraction along edges
+    edges.forEach(e=>{
+      const na=nodeMap[e.source],nb=nodeMap[e.target];
+      if(!na||!nb) return;
+      const dx=nb.x-na.x, dy=nb.y-na.y;
+      const dist=Math.max(Math.sqrt(dx*dx+dy*dy),0.01);
+      const f=dist*dist/K;
+      na.vx+=f*dx/dist; na.vy+=f*dy/dist;
+      nb.vx-=f*dx/dist; nb.vy-=f*dy/dist;
+    });
+    // Apply with cooling + wall bounce
+    nodes.forEach(n=>{
+      const spd=Math.sqrt(n.vx*n.vx+n.vy*n.vy);
+      if(spd>temp){n.vx=n.vx/spd*temp;n.vy=n.vy/spd*temp;}
+      n.x=Math.max(40,Math.min(W-40,n.x+n.vx));
+      n.y=Math.max(40,Math.min(H-40,n.y+n.vy));
+      n.vx*=0.85; n.vy*=0.85;
+    });
+    temp*=COOL;
+  }
+
+  // Draw edges
+  const ns="http://www.w3.org/2000/svg";
+  edges.forEach(e=>{
+    const na=nodeMap[e.source],nb=nodeMap[e.target];
+    if(!na||!nb) return;
+    const line=document.createElementNS(ns,"line");
+    line.setAttribute("x1",na.x);line.setAttribute("y1",na.y);
+    line.setAttribute("x2",nb.x);line.setAttribute("y2",nb.y);
+    line.setAttribute("stroke","#b0a07888");
+    line.setAttribute("stroke-width",edgeW(e));
+    line.addEventListener("mouseenter",ev=>{
+      tt.innerHTML=`<div class="tt-period">${e.source} + ${e.target}</div>
+        <div class="tt-score">${e.weight} co-mentioned articles</div>`;
+      positionTooltip(ev);
+    });
+    line.addEventListener("mouseleave",hideTooltip);
+    svg.appendChild(line);
+  });
+
+  // Draw nodes
+  nodes.forEach(n=>{
+    const r=nodeR(n);
+    const g=document.createElementNS(ns,"g");
+    g.style.cursor="grab";
+
+    const circle=document.createElementNS(ns,"circle");
+    circle.setAttribute("cx",n.x);circle.setAttribute("cy",n.y);circle.setAttribute("r",r);
+    circle.setAttribute("fill",nodeColor(n)+"cc");
+    circle.setAttribute("stroke","#fff");circle.setAttribute("stroke-width","1.5");
+    g.appendChild(circle);
+
+    const label=document.createElementNS(ns,"text");
+    label.setAttribute("x",n.x);label.setAttribute("y",n.y+r+11);
+    label.setAttribute("text-anchor","middle");label.setAttribute("font-size","9");
+    label.setAttribute("fill","#3a3020");label.setAttribute("pointer-events","none");
+    // Abbreviate long names
+    const short=n.id.split(" ").map(w=>w[0]).join(".");
+    label.textContent=short;
+    g.appendChild(label);
+
+    g.addEventListener("mouseenter",ev=>{
+      const sign=n.mean_sentiment>=0?"+":"";
+      tt.innerHTML=`<div class="tt-period">${n.id}</div>
+        <div class="tt-score" style="color:${nodeColor(n)}">${sign}${n.mean_sentiment?.toFixed(3)||"n/a"} sentiment</div>
+        <div class="tt-pcts">${n.article_count} articles mentioning this figure</div>`;
+      positionTooltip(ev);
+    });
+    g.addEventListener("mouseleave",hideTooltip);
+
+    // Drag
+    let dragging=false,ox,oy;
+    g.addEventListener("mousedown",e=>{
+      dragging=true;ox=e.clientX-n.x;oy=e.clientY-n.y;
+      g.style.cursor="grabbing";e.preventDefault();
+    });
+    document.addEventListener("mousemove",e=>{
+      if(!dragging) return;
+      n.x=e.clientX-ox; n.y=e.clientY-oy;
+      circle.setAttribute("cx",n.x);circle.setAttribute("cy",n.y);
+      label.setAttribute("x",n.x);label.setAttribute("y",n.y+r+11);
+      // Update connected edges
+      svg.querySelectorAll("line").forEach(l=>{
+        if(l.getAttribute("x1")==circle.getAttribute("cx")) {/* handled by redraw */}
+      });
+      // Simpler: just redraw after drag ends
+    });
+    document.addEventListener("mouseup",()=>{if(dragging){dragging=false;g.style.cursor="grab";}});
+
+    svg.appendChild(g);
+  });
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// Topic Modeling
+// ════════════════════════════════════════════════════════════════════════════
+
+let TOPICS = null;
+
+fetch("sentiment_output/topics_data.json")
+  .then(r=>r.ok?r.json():null).then(data=>{
+    if(!data){
+      document.getElementById("tab-topics").querySelector(".topic-note").textContent=
+        "Run python build_topics.py to generate topics_data.json, then reload.";
+      return;
+    }
+    TOPICS=data;
+    document.getElementById("topicViewSel").addEventListener("change",renderTopics);
+    renderTopics();
+  }).catch(()=>{});
+
+function renderTopics(){
+  if(!TOPICS) return;
+  const view=document.getElementById("topicViewSel").value;
+  document.getElementById("topicsWrap").style.display=view==="cards"?"grid":"none";
+  document.getElementById("heatmapWrap").style.display=view==="heatmap"?"block":"none";
+  if(view==="cards") renderTopicCards();
+  else renderHeatmap();
+}
+
+function renderTopicCards(){
+  const wrap=document.getElementById("topicsWrap");
+  wrap.innerHTML="";
+  TOPICS.topics.forEach(t=>{
+    const maxW=t.top_words[0]?.weight||1;
+    const card=document.createElement("div");
+    card.className="topic-card";
+    let html=`<h3>${t.label}</h3>`;
+    t.top_words.slice(0,10).forEach(w=>{
+      const pct=Math.round(w.weight/maxW*100);
+      html+=`<div class="word-bar-wrap">
+        <span class="word-label">${esc(w.word)}</span>
+        <span class="word-bar-bg"><span class="word-bar-fill" style="width:${pct}%"></span></span>
+      </div>`;
+    });
+    card.innerHTML=html;
+    wrap.appendChild(card);
+  });
+}
+
+function renderHeatmap(){
+  const wrap=document.getElementById("heatmapWrap");
+  const data=TOPICS.figure_heatmap||TOPICS.figure_topics||{};
+  const figs=Object.keys(data);
+  const topics=TOPICS.topics;
+  if(!figs.length){wrap.innerHTML+="<p style='color:#8a7a5a'>No figure-topic data available.</p>";return;}
+
+  let html='<table class="heatmap"><thead><tr><th>Figure</th>';
+  topics.forEach(t=>{ html+=`<th title="${t.top_words.slice(0,5).map(w=>w.word).join(', ')}">${esc(t.label)}</th>`; });
+  html+="</tr></thead><tbody>";
+
+  figs.forEach(fig=>{
+    const scores=data[fig];
+    const mx=Math.max(...scores);
+    html+=`<tr><td style="text-align:left;font-weight:bold;white-space:nowrap;padding-right:10px">${esc(fig)}</td>`;
+    scores.forEach(s=>{
+      const norm=mx>0?s/mx:0;
+      const r=Math.round(240-norm*180), g=Math.round(220-norm*100), b=Math.round(190-norm*130);
+      const textCol=norm>0.5?"#fff":"#3a3020";
+      html+=`<td style="background:rgb(${r},${g},${b});color:${textCol}" title="${s.toFixed(3)}">${s.toFixed(2)}</td>`;
+    });
+    html+="</tr>";
+  });
+  html+="</tbody></table>";
+  // Replace any previous table
+  const existing=wrap.querySelector("table");
+  if(existing) existing.remove();
+  wrap.insertAdjacentHTML("beforeend",html);
+}
+
+</script>
+</body>
+</html>
